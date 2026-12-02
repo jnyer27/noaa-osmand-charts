@@ -902,7 +902,7 @@ def build(cells, grid, work, depth=None, quiet=False):
         planes[:, cov] = 0
         # Open sea seeds (mark_sea), straight into SPANCLR (cleared with this band's coverage above; bridge
         # spans burned later in the band overwrite it): an array of its own, even one byte
-        # per cell, ran regions 20a and 28b (grids just under BLOCK_CELLS) out of memory
+        # per cell, ran regions 20a and 28b (grids just under the old 0.8e9 limit) out of memory
         zones = [(geom, 1) for layer in SEA_LAYERS for f, geom in features(gp, layer)]
         if zones:
             z = burn(grid, zones)
@@ -1189,12 +1189,21 @@ def build(cells, grid, work, depth=None, quiet=False):
 
 # Regions whose box is larger than this many grid cells are built in blocks: their whole
 # grid would not fit in memory (region 29, American Samoa and the central Pacific atolls,
-# is 8.8 billion cells, about 53 GB of planes, with charts in 254 of its tiles)
+# is 8.8 billion cells, about 53 GB of planes, with charts in 254 of its tiles).
 # Regions 20a (739M cells) and 28b (750M) ran the runner out of memory at 0.8e9 once
-# the open-sea seeds were burned too: right at the edge, so they are built in blocks now
-BLOCK_CELLS = 0.7e9
+# the open-sea seeds were burned too, so the limit came down to 0.7e9. Region 30
+# (692M cells, the western Aleutians, 61440 x 11264) did the same at 0.7e9: the hosted
+# runner lost communication about 45 minutes into the build (run 46182300486).
+# 0.68e9 is under that grid and over region 14 (678M), which finished on the same run
+# and stays on the dense path.
+BLOCK_CELLS = 0.68e9
 BLOCK = 16       # tiles per block side (4096 x 4096 cells, about 100 MB of planes)
 NEAR_TILES = 2   # tiles kept around approach and harbor charts (band 4+), about 10 km
+
+
+def region_uses_blocks(area, grid, force=False):
+    """True when an NCDS region is rasterized by build_blocks. force is the --blocks switch."""
+    return "ncds" in area and (force or grid.w * grid.h > BLOCK_CELLS)
 
 
 def build_blocks(cells, grid, work, detail):
@@ -1640,7 +1649,7 @@ def main():
             cells = fetch(area["states"], a.work)
             grid = Grid(*area["bbox"])
         log(f"Grid {grid.w} x {grid.h} (tiles from {grid.tx0},{grid.ty0})")
-        if "ncds" in area and (a.blocks or grid.w * grid.h > BLOCK_CELLS):
+        if region_uses_blocks(area, grid, a.blocks):
             detail = [c["bbox"] for c in enc if c["band"] >= 4 and meets(c["bbox"], gw, gs, ge, gn)]
             planes, depth_table, notes, datums = build_blocks(cells, grid, a.work, detail)
         else:
