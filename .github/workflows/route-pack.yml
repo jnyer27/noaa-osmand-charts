@@ -29,6 +29,8 @@ on:
       - "tools/test_depth_coverage.py"
       - "tools/test_note_geom.py"
       - "tools/test_block_path.py"
+      - "tools/rate_limit.py"
+      - "tools/test_rate_limit.py"
       - ".github/workflows/route-pack.yml"
   schedule:
     - cron: "0 12 * * 6"
@@ -59,6 +61,8 @@ jobs:
       partial: ${{ steps.ids.outputs.partial }}
     steps:
       - uses: actions/checkout@v7
+      - name: Rate limit retry tests
+        run: python3 -m unittest tools/test_rate_limit.py
       - id: ids
         env:
           EVENT: ${{ github.event_name }}
@@ -206,7 +210,10 @@ jobs:
           AREAS_JSON: ${{ github.workspace }}/tools/areas.json
         run: |
           rc=0
-          gradle --no-daemon :core:test --tests '*AreaRoutesTest' -i > routes.log 2>&1 || rc=$?
+          # Gradle's own 429 retries are in android/gradle.properties. This wraps the
+          # whole run for when those still give up, and does not retry a failed route.
+          python3 "$GITHUB_WORKSPACE/tools/rate_limit.py" run -- \
+            gradle --no-daemon :core:test --tests '*AreaRoutesTest' -i > routes.log 2>&1 || rc=$?
           grep -E 'PASS\?|RESOLVE|REFUSED|MESSAGE|POINTS|PROGRESS|Reference route failures|^ +[a-z]+: ' routes.log || tail -50 routes.log
           # Full planner explanations (multi-line) for any failed route
           if [ $rc -ne 0 ]; then sed -n '/Reference route failures:/,/at org\.junit\./p' routes.log; fi
@@ -234,7 +241,8 @@ jobs:
           fi
           notes="NOAA ENC area route packs for the NOAA Route app, $version, $how. Not for navigation."
           gh release view $tag >/dev/null 2>&1 || gh release create $tag $flags --title "$title" --notes "$notes"
-          gh release upload $tag packs/*.bin packs/catalog.json --clobber
+          # One pack at a time, with a pause and a bounded retry on 403/429.
+          python3 tools/rate_limit.py upload "$tag" packs/*.bin packs/catalog.json
           # Renamed rather than recreated like the app release: the app downloads packs from
           # here at any time, and a delete/create would leave a moment with no files
           gh release edit $tag --title "$title" --notes "$notes"
@@ -273,5 +281,5 @@ jobs:
           day="$(date -u +%Y-%m-%d)"
           title="Route packs build ${GITHUB_RUN_NUMBER} ($day)"
           notes="NOAA ENC area route packs for the NOAA Route app, build ${GITHUB_RUN_NUMBER}: promoted $(date -u '+%Y-%m-%d %H:%M UTC') from the tested beta ($beta_title, from $sha). Not for navigation."
-          gh release upload route-pack packs/*.bin packs/catalog.json --clobber
+          python3 tools/rate_limit.py upload route-pack packs/*.bin packs/catalog.json
           gh release edit route-pack --title "$title" --notes "$notes"
