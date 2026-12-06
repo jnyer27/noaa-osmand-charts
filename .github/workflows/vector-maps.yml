@@ -51,6 +51,8 @@ jobs:
       publish: ${{ steps.plan.outputs.publish }}
     steps:
       - uses: actions/checkout@v7
+      - name: Rate limit retry tests
+        run: python3 -m unittest tools/test_rate_limit.py
       - id: plan
         env:
           EVENT: ${{ github.event_name }}
@@ -303,11 +305,13 @@ jobs:
             if [ -f "maps/Ncds_${c}.mbtiles" ]; then tiles+=("maps/Ncds_${c}.mbtiles"); fi
           done
           # maps, then in-app tiles, then the OsmAnd item list and plugin, then the catalog,
-          # so neither lists files not uploaded yet
-          gh release upload $tag "${files[@]}" osf/*.obf.zip --clobber
-          if [ ${#tiles[@]} -gt 0 ]; then gh release upload $tag "${tiles[@]}" --clobber; fi
-          gh release upload $tag osf/osmand-items.json osf/noaa-charts.osf --clobber
-          gh release upload $tag maps/catalog.json --clobber
+          # so neither lists files not uploaded yet. One file at a time: uploading every
+          # region in one burst hit GitHub's secondary rate limit (run 47574990144,
+          # Ncds_30_seamarks_2.obf.zip).
+          python3 tools/rate_limit.py upload "$tag" "${files[@]}" osf/*.obf.zip
+          if [ ${#tiles[@]} -gt 0 ]; then python3 tools/rate_limit.py upload "$tag" "${tiles[@]}"; fi
+          python3 tools/rate_limit.py upload "$tag" osf/osmand-items.json osf/noaa-charts.osf
+          python3 tools/rate_limit.py upload "$tag" maps/catalog.json
           day="$(date -u +%Y-%m-%d)"
           failed="${{ needs.build.result == 'success' && 'none' || 'some regions, see the run' }}"
           if [ ${#tiles[@]} -gt 0 ]; then
