@@ -70,7 +70,7 @@ The data the planner uses, a few MB. The status says whether it is downloaded an
 
 ### Chart and base map for this app
 
-**Chart for this app** is NOAA's chart for **View map**; **Base map for this app (OpenStreetMap)** is the roads, towns, county lines and marinas drawn under it (see [Planning: base map](planning.html)). Each has **Download**, **Cancel download** while it runs, **Update** when a newer build is published, and **Delete**. They stay in the app; neither is an OsmAnd map. While a download waits, the status adds Android's reason (queued, waiting for Wi-Fi, waiting for a network).
+**Chart for this app** is NOAA's chart for **View map**, including named islands, points and coves; **Base map for this app (OpenStreetMap)** is the roads, towns, county lines, marinas, islands and parks drawn under it (see [Planning: base map](planning.html)). Each has **Download**, **Cancel download** while it runs, **Update** when a newer build is published, and **Delete**. They stay in the app; neither is an OsmAnd map. While a download waits, the status adds Android's reason (queued, waiting for Wi-Fi, waiting for a network).
 
 ### Tide predictions
 

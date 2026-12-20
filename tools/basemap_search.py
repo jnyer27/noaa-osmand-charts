@@ -1,13 +1,15 @@
 #!/usr/bin/env python3
 """Search rows for the app from an OpenStreetMap base map (tools/build_basemap.sh).
 
-Reads `tippecanoe-decode` output (one feature per line) of the places, pois and roads
-layers at one zoom on stdin and writes a JSON array of [name, kind, lat, lon] rows:
-towns and neighborhoods (kind from kind_detail), boating places (the poi kind) and
-named roads, one row per road name every ~5 km (ROAD_CELL degrees), at a vertex of
-the road. MapSearch.kt reads them from the PMTiles metadata `search` key.
+Reads `tippecanoe-decode` output (one feature per line) of the places, pois, roads,
+islands and parks layers at one zoom on stdin and writes a JSON array of
+[name, kind, lat, lon] rows: towns and neighborhoods (kind from kind_detail),
+boating places (the poi kind), named islands and parks (including small inland
+parks the map does not draw) and named roads, one row per road name every ~5 km
+(ROAD_CELL degrees), at a vertex of the road. MapSearch.kt reads them from the
+PMTiles metadata `search` key.
 
-    tippecanoe-decode -Z 14 -z 14 -l places -l pois -l roads base.pmtiles |
+    tippecanoe-decode -Z 14 -z 14 -l places -l pois -l roads -l islands -l parks base.pmtiles |
         python3 tools/basemap_search.py > search.json
 """
 import json
@@ -60,6 +62,12 @@ def main():
             key = (name, kind, round(lat, 2), round(lon, 2))
         elif layer == "pois":
             kind = p.get("kind") or "poi"
+            key = (name, kind, round(lat, 3), round(lon, 3))
+        elif layer == "islands":
+            kind = "island"
+            key = (name, kind, round(lat, 3), round(lon, 3))
+        elif layer == "parks":
+            kind = p.get("kind") or "park"
             key = (name, kind, round(lat, 3), round(lon, 3))
         elif layer == "roads":
             if p.get("kind") not in ROAD_KINDS:

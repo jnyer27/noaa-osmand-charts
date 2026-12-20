@@ -9,11 +9,11 @@ import java.util.zip.GZIPInputStream
 
 /**
  * Search on the chart screen: named chart objects (buoys, beacons, lights, bridges,
- * channels, wrecks) from each region chart's `search` metadata, places, marinas and
- * roads from each base map's `search` metadata, and bridges and restricted areas from
- * the route packs. An index is a JSON array of [name, kind, lat, lon] or
- * [name, kind, lat, lon, detail]; tools/build_enc_tiles.py and tools/build_basemap.sh
- * write them.
+ * channels, wrecks, land areas, landmarks, sea areas) from each region chart's
+ * `search` metadata, places, marinas, roads, islands and parks from each base map's
+ * `search` metadata, and bridges and restricted areas from the route packs. An index
+ * is a JSON array of [name, kind, lat, lon] or [name, kind, lat, lon, detail];
+ * tools/build_enc_tiles.py and tools/build_basemap.sh write them.
  *
  * Plain Kotlin. The activity reads the metadata; nothing here touches Android.
  */
@@ -38,13 +38,17 @@ object MapSearch {
         "suburb" to "Neighborhood", "neighbourhood" to "Neighborhood", "quarter" to "Neighborhood",
         "road" to "Road", "marina" to "Marina", "beach" to "Beach", "ferry_terminal" to "Ferry terminal",
         "boat_rental" to "Boat rental", "boat_storage" to "Boat storage", "restricted" to "Restricted area",
+        "land" to "Land area", "landmark" to "Landmark", "sea" to "Sea area",
+        "island" to "Island", "park" to "Park", "nature_reserve" to "Nature reserve",
+        "national_park" to "National park",
     )
 
     /** Zoom to show a result at: a town wider than a buoy. */
     fun zoomFor(kind: String): Double = when (kind) {
         "city" -> 12.0
-        "town", "restricted", "channel", "fairway" -> 13.0
-        "village", "hamlet", "suburb", "neighbourhood", "quarter", "road" -> 14.0
+        "town", "restricted", "channel", "fairway", "land", "sea", "island" -> 13.0
+        "village", "hamlet", "suburb", "neighbourhood", "quarter", "road",
+        "landmark", "park", "nature_reserve", "national_park" -> 14.0
         else -> 16.0
     }
 

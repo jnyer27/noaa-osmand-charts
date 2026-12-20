@@ -17,6 +17,7 @@ on:
     paths:
       - "tools/build_basemap.sh"
       - "tools/basemap_search.py"
+      - "tools/basemap_places.py"
       - "tools/county_labels.py"
       - ".github/workflows/basemap.yml"
   schedule:
@@ -106,6 +107,8 @@ jobs:
         with:
           path: tiger
           key: tiger-county-2024
+      - name: Park draw rule
+        run: python3 -m unittest tools/test_basemap_places.py
       - name: Region ${{ matrix.ncds }}
         env:
           TIGER_ZIP: tiger/tl_2024_us_county.zip

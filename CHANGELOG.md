@@ -4,6 +4,12 @@ Changes to NOAA Route (the app and its route packs), newest first. App versions 
 
 NOAA Route is a planning aid, not a certified navigation system. Check every leg against a current chart.
 
+## Unreleased: park, island and landmark labels
+
+View map:
+- **Islands, points, coves and parks are labeled and searchable.** The NOAA chart now names land areas, land regions and sea areas (Hart-Miller Island, Rocky Point, Hawk Cove), including with the base map off. Large names show from zoom 11; smaller ones from zoom 13. The OpenStreetMap base map adds island names and park labels. A park is drawn when it is a national park, about 5,000 m² or larger, or within 250 m of mapped water; smaller inland parks stay in Search. Search lists these names with kinds such as Island, Park, Land area, Landmark and Sea area.
+- Chart and base map files must be rebuilt and republished, and the phone must download them again, before the new labels appear. The bundled Middle River chart is updated in this change.
+
 ## 2026-11-11: import a GPX (app 0.1.279, route packs build 166 unchanged)
 
 Routing (a route you bring):
