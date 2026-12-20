@@ -681,7 +681,8 @@ object ChartTiles {
     /**
      * OpenStreetMap base map (Protomaps basemap layers v4, trimmed by tools/build_basemap.sh
      * to roads, places, boundaries and boating pois, plus `counties`: Census county and state lines and
-     * their name labels, tools/county_labels.py). No water or land fill: the chart's own.
+     * their name labels, tools/county_labels.py; `islands` and `parks` from tools/basemap_places.py).
+     * Parks with draw=0 stay in the file for search and are not labeled. No water or land fill: the chart's own.
      */
     private const val BASE_LAYERS = """
     {"id": "osm-boundary", "type": "line", "source": "osm", "source-layer": "boundaries",
@@ -774,7 +775,26 @@ object ChartTiles {
       "filter": ["match", ["get", "kind_detail"], ["city", "town"], true, false],
       "layout": {"text-field": ["coalesce", ["get", "name"], ""], "text-font": ["$FONT"],
         "text-size": ["match", ["get", "kind_detail"], "city", 15, 13]},
-      "paint": {"text-color": "#3e2723", "text-halo-color": "#ffffff", "text-halo-width": 1.8}}
+      "paint": {"text-color": "#3e2723", "text-halo-color": "#ffffff", "text-halo-width": 1.8}},
+    {"id": "osm-island", "type": "symbol", "source": "osm", "source-layer": "islands", "minzoom": 10,
+      "layout": {"text-field": ["coalesce", ["get", "name"], ""], "text-font": ["$FONT"],
+        "text-size": 12, "text-max-width": 8},
+      "paint": {"text-color": "#1b4f3a", "text-halo-color": "#ffffff", "text-halo-width": 1.5}},
+    {"id": "osm-park", "type": "symbol", "source": "osm", "source-layer": "parks", "minzoom": 11,
+      "filter": ["all", ["==", ["get", "draw"], 1], ["<=", ["coalesce", ["get", "min_zoom"], 12], 11]],
+      "layout": {"text-field": ["coalesce", ["get", "name"], ""], "text-font": ["$FONT"],
+        "text-size": 11, "text-max-width": 8},
+      "paint": {"text-color": "#1b5e20", "text-halo-color": "#ffffff", "text-halo-width": 1.5}},
+    {"id": "osm-park-12", "type": "symbol", "source": "osm", "source-layer": "parks", "minzoom": 12,
+      "filter": ["all", ["==", ["get", "draw"], 1], ["==", ["coalesce", ["get", "min_zoom"], 12], 12]],
+      "layout": {"text-field": ["coalesce", ["get", "name"], ""], "text-font": ["$FONT"],
+        "text-size": 11, "text-max-width": 8},
+      "paint": {"text-color": "#1b5e20", "text-halo-color": "#ffffff", "text-halo-width": 1.5}},
+    {"id": "osm-park-13", "type": "symbol", "source": "osm", "source-layer": "parks", "minzoom": 13,
+      "filter": ["all", ["==", ["get", "draw"], 1], [">=", ["coalesce", ["get", "min_zoom"], 12], 13]],
+      "layout": {"text-field": ["coalesce", ["get", "name"], ""], "text-font": ["$FONT"],
+        "text-size": 11, "text-max-width": 8},
+      "paint": {"text-color": "#1b5e20", "text-halo-color": "#ffffff", "text-halo-width": 1.5}}
 """
 
     private const val STYLE = """
@@ -800,6 +820,30 @@ object ChartTiles {
       "paint": {"fill-color": $DEPTH_FILL, "fill-outline-color": "#1f6390"}},
     {"id": "lndare", "type": "fill", "source": "enc", "source-layer": "lndare",
       "paint": {"fill-color": "#e6d7b0", "fill-outline-color": "#b5a37a"}},
+    {"id": "lndare-name", "type": "symbol", "source": "enc", "source-layer": "lndare_name", "minzoom": 11,
+      "filter": ["<=", ["get", "mz"], 11],
+      "layout": {"text-field": ["get", "name"], "text-font": ["$FONT"], "text-size": 12, "text-max-width": 8},
+      "paint": {"text-color": "#3e2723", "text-halo-color": "#f3ead4", "text-halo-width": 1.5}},
+    {"id": "lndare-name-fine", "type": "symbol", "source": "enc", "source-layer": "lndare_name", "minzoom": 13,
+      "filter": [">=", ["get", "mz"], 12],
+      "layout": {"text-field": ["get", "name"], "text-font": ["$FONT"], "text-size": 11, "text-max-width": 8},
+      "paint": {"text-color": "#3e2723", "text-halo-color": "#f3ead4", "text-halo-width": 1.5}},
+    {"id": "lndrgn-name", "type": "symbol", "source": "enc", "source-layer": "lndrgn", "minzoom": 11,
+      "filter": ["<=", ["get", "mz"], 11],
+      "layout": {"text-field": ["get", "name"], "text-font": ["$FONT"], "text-size": 11, "text-max-width": 8},
+      "paint": {"text-color": "#4e342e", "text-halo-color": "#f3ead4", "text-halo-width": 1.4}},
+    {"id": "lndrgn-name-fine", "type": "symbol", "source": "enc", "source-layer": "lndrgn", "minzoom": 13,
+      "filter": [">=", ["get", "mz"], 12],
+      "layout": {"text-field": ["get", "name"], "text-font": ["$FONT"], "text-size": 11, "text-max-width": 8},
+      "paint": {"text-color": "#4e342e", "text-halo-color": "#f3ead4", "text-halo-width": 1.4}},
+    {"id": "seaare-name", "type": "symbol", "source": "enc", "source-layer": "seaare", "minzoom": 11,
+      "filter": ["<=", ["get", "mz"], 11],
+      "layout": {"text-field": ["get", "name"], "text-font": ["$FONT"], "text-size": 12, "text-max-width": 8},
+      "paint": {"text-color": "#1a5270", "text-halo-color": "#eef6fb", "text-halo-width": 1.5}},
+    {"id": "seaare-name-fine", "type": "symbol", "source": "enc", "source-layer": "seaare", "minzoom": 13,
+      "filter": [">=", ["get", "mz"], 12],
+      "layout": {"text-field": ["get", "name"], "text-font": ["$FONT"], "text-size": 11, "text-max-width": 8},
+      "paint": {"text-color": "#1a5270", "text-halo-color": "#eef6fb", "text-halo-width": 1.5}},
     {"id": "depcnt", "type": "line", "source": "enc", "source-layer": "depcnt", "minzoom": 11,
       "paint": {"line-color": "#4d7494", "line-width": 1}},
     {"id": "depcnt-label", "type": "symbol", "source": "enc", "source-layer": "depcnt", "minzoom": 12,

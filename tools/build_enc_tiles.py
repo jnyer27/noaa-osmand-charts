@@ -25,7 +25,11 @@ larger (948 MB to 5.1 GB for all regions), mostly open ocean.
 
 Layers: depare, drgare, lndare, depcnt, coalne, fairwy, slcons, slcons_area, bridge,
 bridge_area, soundg, buoy, beacon, lights, wreck, wreck_area, rock, rock_area, obstrn,
-obstrn_line, obstrn_area.
+obstrn_line, obstrn_area, lndare_name, lndrgn, seaare.
+
+Named land areas, land regions and sea areas (LNDARE, LNDRGN, SEAARE) are stored as
+label points so islands, points and coves show on the chart. Large names appear from
+zoom 11; smaller ones from zoom 13.
 
 Not in this proof of concept: cardinal / safe-water / special-purpose marks, daymark
 topmarks (the daybeacon itself is BCNLAT), light sectors, restricted areas, overhead
@@ -70,10 +74,13 @@ MINZOOM = {
     "buoy": 11, "beacon": 11, "lights": 11,
     "soundg": 14, "wreck": 14, "wreck_area": 14, "rock": 14, "rock_area": 14,
     "obstrn": 14, "obstrn_line": 14, "obstrn_area": 14,
+    # Geographic names: large islands and bays from 11, the rest from 13 (see name_minzoom)
+    "lndare_name": 11, "lndrgn": 11, "seaare": 11,
 }
 POLY_LAYERS = {"depare", "drgare", "lndare", "slcons_area", "bridge_area", "wreck_area", "rock_area", "obstrn_area"}
 LINE_LAYERS = {"depcnt", "coalne", "fairwy", "slcons", "bridge", "obstrn_line"}
-POINT_LAYERS = {"soundg", "buoy", "beacon", "lights", "wreck", "rock", "obstrn"}
+POINT_LAYERS = {"soundg", "buoy", "beacon", "lights", "wreck", "rock", "obstrn",
+                "lndare_name", "lndrgn", "seaare"}
 
 # Highest zoom stored for each ENC usage band, for a whole region. Web-mercator scale
 # near 39 N is about 1:1,800,000 at z8, 1:900,000 at z9, 1:230,000 at z11, 1:57,000 at
@@ -446,14 +453,23 @@ def emit(col, layer, props, geom, zoom):
 
 # Chart objects the app's search lists, by S-57 class, with the word it shows
 SEARCH_KINDS = {"BOYLAT": "buoy", "BCNLAT": "beacon", "LIGHTS": "light", "BRIDGE": "bridge",
-                "DRGARE": "channel", "FAIRWY": "fairway", "WRECKS": "wreck"}
+                "DRGARE": "channel", "FAIRWY": "fairway", "WRECKS": "wreck",
+                "LNDARE": "land", "LNDRGN": "landmark", "SEAARE": "sea"}
+# Geographic names are added to search from the kept label points, not from every piece.
+
+# Label layers for named land and water. Search uses SEARCH_KINDS; the chart draws these points.
+GEO_LABELS = {"LNDARE": "lndare_name", "LNDRGN": "lndrgn", "SEAARE": "seaare"}
+# Coarse charts name the mainland after the state. Those labels cover the whole landmass
+# and hide the island and point names a boat needs.
+SKIP_LAND_NAMES = {"Maryland", "Delaware", "Virginia", "New Jersey", "Pennsylvania",
+                   "District of Columbia", "West Virginia", "New York"}
 
 
 def add_search(col, cls, feat, geom, eto):
     """One search row per named object, once per ~100 m (the same object comes from
     several cells and bands). Lines and areas use their centroid."""
     kind = SEARCH_KINDS.get(cls)
-    if kind is None:
+    if kind is None or cls in GEO_LABELS:
         return
     name = ascii_text(eto.val(feat, "OBJNAM"), 64)
     if not name:
@@ -487,7 +503,7 @@ def write_search(mbtiles, col):
     rows, kept = [], {}
     for row in sorted(col.search.values()):
         name, kind, lat, lon = row[:4]
-        if kind in ("channel", "fairway", "bridge"):
+        if kind in ("channel", "fairway", "bridge", "land", "landmark", "sea"):
             near = kept.setdefault((name, kind), [])
             kx = math.cos(math.radians(lat))
             if any(math.hypot(lat - a, (lon - b) * kx) < 0.045 for a, b in near):
@@ -509,7 +525,85 @@ def write_search(mbtiles, col):
     log(f"search: {len(rows)} named chart objects")
 
 
+def label_point(geom):
+    """A point inside the geometry, for a name label."""
+    gt = ogr.GT_Flatten(geom.GetGeometryType())
+    if gt == ogr.wkbPoint:
+        return geom
+    if gt == ogr.wkbPolygon:
+        try:
+            p = geom.PointOnSurface()
+            if p is not None and not p.IsEmpty():
+                return p
+        except RuntimeError:
+            pass
+    try:
+        return geom.Centroid()
+    except RuntimeError:
+        return None
+
+
+def area_m2(geom, lat):
+    """Approximate area in square meters. OGR area is square degrees."""
+    return geom.GetArea() * (111320.0 ** 2) * max(0.2, math.cos(math.radians(lat)))
+
+
+def name_minzoom(geom, lat):
+    """Zoom a geographic name appears from. Large islands and bays at 11, the rest at 13."""
+    gt = ogr.GT_Flatten(geom.GetGeometryType())
+    if gt == ogr.wkbPoint:
+        return 12
+    area = area_m2(geom, lat) if gt in (ogr.wkbPolygon, ogr.wkbMultiPolygon) else 0.0
+    if area >= 2.0e6:
+        return 10
+    if area >= 4.0e5:
+        return 11
+    if area >= 8.0e4:
+        return 12
+    return 13
+
+
+def add_geo_name(col, cls, feat, geom, eto, zoom):
+    """One label point for a named LNDARE, LNDRGN or SEAARE."""
+    layer = GEO_LABELS.get(cls)
+    if layer is None:
+        return
+    name = ascii_text(eto.val(feat, "OBJNAM"), 48)
+    if not name:
+        return
+    if cls == "LNDARE" and name in SKIP_LAND_NAMES:
+        return
+    if cls == "SEAARE" and name.endswith(" Ocean"):
+        return
+    pt = label_point(geom)
+    if pt is None:
+        return
+    try:
+        lon, lat = pt.GetX(), pt.GetY()
+    except Exception:
+        return
+    mz = name_minzoom(geom, lat)
+    # The same name from overlapping cells and pieces: keep one label. Large bays
+    # and islands collapse over a wider gap than a small cove or point.
+    gap = {10: 0.18, 11: 0.07, 12: 0.03}.get(mz, 0.02)
+    kept = getattr(col, "geo_kept", None)
+    if kept is None:
+        col.geo_kept = []
+        kept = col.geo_kept
+    kx = math.cos(math.radians(lat))
+    for other, ola, olo, olay in kept:
+        if other == name and olay == layer and math.hypot(lat - ola, (lon - olo) * kx) < gap:
+            return
+    kept.append((name, lat, lon, layer))
+    col.add_point(layer, {"name": name, "mz": mz}, pt, zoom)
+    kind = SEARCH_KINDS[cls]
+    skey = (name, kind, round(lat, 3), round(lon, 3))
+    if skey not in col.search:
+        col.search[skey] = [name, kind, round(lat, 5), round(lon, 5)]
+
+
 def add_object(col, cls, feat, geom, eto, z=None, zoom=None):
+    add_geo_name(col, cls, feat, geom, eto, zoom)
     got = props_of(cls, feat, geom, eto, z)
     if got is None:
         return
@@ -566,6 +660,8 @@ def field_defs(layer):
         return [("name", ogr.OFTString)]
     if layer in ("wreck", "wreck_area", "rock", "rock_area", "obstrn", "obstrn_line", "obstrn_area"):
         return [("ft", ogr.OFTInteger), ("label", ogr.OFTString)]
+    if layer in ("lndare_name", "lndrgn", "seaare"):
+        return [("name", ogr.OFTString), ("mz", ogr.OFTInteger)]
     return []
 
 
@@ -849,7 +945,7 @@ def main():
     cells = brp.fetch_cells(metas, a.work)
     cov = eto.Coverage(os.path.join(a.work, "ENCProdCat.xml"), set(cells))
     box = make_box(w, s, e, n)
-    classes = ["DEPARE", "DRGARE", "LNDARE", "DEPCNT", "COALNE", "FAIRWY", "SLCONS", "BRIDGE",
+    classes = ["DEPARE", "DRGARE", "LNDARE", "LNDRGN", "SEAARE", "DEPCNT", "COALNE", "FAIRWY", "SLCONS", "BRIDGE",
                "SOUNDG", "BOYLAT", "BCNLAT", "LIGHTS", "WRECKS", "UWTROC", "OBSTRN"]
     col = Collector()
     ordered = sorted(cells, key=lambda nm: (-int(nm[2]), nm))

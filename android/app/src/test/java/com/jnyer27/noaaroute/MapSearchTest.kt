@@ -15,7 +15,7 @@ class MapSearchTest {
         """[["Middle River Channel Light 2","light",39.2901,-76.4002,"Fl R 4s"],
             ["Middle River Channel Buoy 3","buoy",39.2950,-76.4050],
             ["Middle River Channel Buoy 3","buoy",39.2951,-76.4051],
-            ["Hart-Miller Island","channel",39.25,-76.37],
+            ["Hart-Miller Island","land",39.25,-76.37],
             ["bad row","buoy"],
             ["","buoy",1.0,2.0]]""", "chart")
     private val base = MapSearch.parse(
@@ -47,6 +47,24 @@ class MapSearchTest {
         assertTrue(MapSearch.find(all, "  ", home).isEmpty())
         // Punctuation and case do not matter
         assertEquals("Hart-Miller Island", MapSearch.find(all, "hart miller", home).single().name)
+        assertEquals("Land area", MapSearch.find(all, "hart miller", home).single().line)
+    }
+
+    @Test
+    fun parkAndIslandKindsHaveClearLabels() {
+        val items = MapSearch.parse(
+            """[["Hart-Miller Island","island",39.25,-76.37],
+                ["Hart-Miller Island State Park","park",39.25,-76.37],
+                ["Rocky Point Park","park",39.25,-76.41],
+                ["Hawk Cove","sea",39.26,-76.38],
+                ["Rocky Point","landmark",39.25,-76.40]]""", "chart")
+        assertEquals("Island", items[0].line)
+        assertEquals("Park", items[1].line)
+        assertEquals(listOf("Hart-Miller Island", "Hart-Miller Island State Park"),
+            MapSearch.find(items, "hart miller", home).map { it.name })
+        assertEquals("Rocky Point Park", MapSearch.find(items, "rocky point park", home).first().name)
+        assertEquals("Sea area", MapSearch.find(items, "hawk cove", home).single().line)
+        assertEquals("Landmark", MapSearch.find(items, "rocky point", home).first { it.kind == "landmark" }.line)
     }
 
     @Test

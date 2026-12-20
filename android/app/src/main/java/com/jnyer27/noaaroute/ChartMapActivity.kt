@@ -911,8 +911,9 @@ class ChartMapActivity : Activity() {
             else "Overhead cables are dashed, red when the clearance is under your air draft or not charted, navy when it clears. ")
         sb.append("Tap a restricted area or a cable for its rule or clearance. ")
         sb.append("Teal dots (from zoom 9) are NOAA tide stations, filled when a year of predictions is saved on the phone: tap one for today's tides. ")
-        sb.append("Search finds named buoys, lights, bridges, channels, towns, marinas and roads in your downloaded regions. ")
-        if (baseDrawn.isNotEmpty()) sb.append("Roads, towns, county lines and marinas are from OpenStreetMap (\u00a9 OpenStreetMap contributors); it has no depths, and its shore may differ from NOAA's. ")
+        sb.append("Named islands, points, coves and land areas are from the NOAA chart. ")
+        sb.append("Search finds named buoys, lights, bridges, channels, islands, parks, towns, marinas and roads in your downloaded regions. ")
+        if (baseDrawn.isNotEmpty()) sb.append("Roads, towns, county lines, marinas, islands and larger or waterfront parks are from OpenStreetMap (\u00a9 OpenStreetMap contributors); it has no depths, and its shore may differ from NOAA's. Smaller inland parks stay in Search. ")
         sb.append("The blue dot is your GPS position; while Follow is on and the boat is moving, the blue line from it is your course over ground, with a ring where you will be in a minute at this speed. In Course up the boat sits low on the screen so most of the chart is ahead. The box above Search is your GPS speed over ground in mph. While Follow is on and the boat is moving, the screen stays on, until 5 minutes after it stops. Press and hold the chart (an orange ring marks the spot) for the depth and tide there, or to set the start or destination there or add a via point.")
         if (outside) sb.append(if (region) " Charts cover the downloaded regions; past them, the route is the line alone."
             else " Charts cover Middle River only; past that, the route is the line alone.")

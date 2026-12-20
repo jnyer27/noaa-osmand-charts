@@ -112,6 +112,8 @@ class ChartTilesTest {
         assertFalse(style.contains("#e91e63"))
         assertFalse(style.contains("__DEPTH__"))
         assertFalse(style.contains("__MBTILES__"))
+        assertTrue(style.contains("lndare-name"))
+        assertTrue(style.contains("seaare-name"))
         // A 3 ft boat shades a different line than this 5 ft example.
         val three = ChartTiles.style(3.0, "mbtiles:///x.mbtiles", "file:///g/{fontstack}/{range}.pbf")
         assertTrue(three.contains("[\"<\",[\"get\",\"d2\"],3]"))
@@ -215,6 +217,17 @@ class ChartTilesTest {
         assertTrue(ids.indexOf("lndare~1") < ids.indexOf("osm-boundary~0"))
         assertTrue(ids.indexOf("osm-place~1") < ids.indexOf("depcnt"))
         assertTrue(ids.indexOf("osm-place~1") < ids.indexOf("soundg"))
+        // NOAA geographic names sit on the land fill, including with the base map off
+        assertTrue(ids.indexOf("lndare-name") > ids.indexOf("lndare~1"))
+        assertTrue(ids.indexOf("seaare-name") > ids.indexOf("lndare-name"))
+        assertTrue(ids.any { it.startsWith("osm-island") })
+        assertTrue(ids.any { it.startsWith("osm-park") })
+        assertEquals("islands", layers.first { it["id"] == "osm-island~0" }["source-layer"])
+        assertEquals("parks", layers.first { it["id"] == "osm-park~0" }["source-layer"])
+        // Drawn parks only; search-only parks stay in the file with draw=0
+        assertEquals(listOf("all", listOf("==", listOf("get", "draw"), 1.0),
+            listOf("<=", listOf("coalesce", listOf("get", "min_zoom"), 12.0), 11.0)),
+            layers.first { it["id"] == "osm-park~0" }["filter"])
         assertFalse(style.contains("__"))
         // Without a base map the style has no OpenStreetMap layer
         assertFalse(ChartTiles.style(3.0, "mbtiles:///x.mbtiles", "file:///g/{fontstack}/{range}.pbf").contains("osm-"))
