@@ -89,6 +89,19 @@ class FakeRelease:
         return 0, ""
 
 
+class AssetIdTest(unittest.TestCase):
+    def test_graphql_node_id_is_not_used_for_the_rest_api(self):
+        asset = {
+            "name": "Ncds_04_basemap.pmtiles",
+            "id": "RA_kwDOVFA5-M42TB2Y",
+            "apiUrl": "https://api.github.com/repos/jnyer27/noaa-osmand-charts/releases/assets/910957976",
+        }
+        self.assertEqual(pub.numeric_asset_id(asset), "910957976")
+
+    def test_numeric_id_is_kept(self):
+        self.assertEqual(pub.numeric_asset_id({"name": "a", "id": 12}), "12")
+
+
 class TransientTest(unittest.TestCase):
     def test_http_500_and_network_errors_are_transient(self):
         self.assertTrue(rl.is_transient(HTTP_500))

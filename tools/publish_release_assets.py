@@ -21,6 +21,7 @@ import argparse
 import hashlib
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -51,9 +52,29 @@ def digest_hex(digest):
     return text.lower()
 
 
+_ASSET_ID = re.compile(r"/releases/assets/(\d+)\b")
+
+
 def default_gh(argv):
-    """Run gh, streaming combined output. Returns (exit code, output)."""
-    return rl.default_runner(argv)
+    """Run gh, capturing output. Listing a release dumps every asset."""
+    proc = subprocess.run(argv, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    if proc.returncode != 0 and proc.stdout:
+        sys.stderr.write(proc.stdout)
+        if not proc.stdout.endswith("\n"):
+            sys.stderr.write("\n")
+    return proc.returncode, proc.stdout or ""
+
+
+def numeric_asset_id(asset):
+    """REST asset id. `gh release view --json assets` gives a GraphQL node id."""
+    raw = asset.get("id")
+    if isinstance(raw, int) or (isinstance(raw, str) and raw.isdigit()):
+        return str(raw)
+    for key in ("apiUrl", "url"):
+        match = _ASSET_ID.search(str(asset.get(key) or ""))
+        if match:
+            return match.group(1)
+    raise RuntimeError(f"asset {asset.get('name')} has no numeric id")
 
 
 class Release:
@@ -104,9 +125,7 @@ class Release:
         return self.repo
 
     def delete_asset(self, asset):
-        asset_id = asset.get("id")
-        if asset_id is None:
-            raise RuntimeError(f"asset {asset.get('name')} has no id")
+        asset_id = numeric_asset_id(asset)
         code, output = self.gh([
             "api", "--method", "DELETE",
             f"repos/{self.repo_slug()}/releases/assets/{asset_id}",
@@ -115,9 +134,7 @@ class Release:
         return code, output
 
     def rename_asset(self, asset, new_name):
-        asset_id = asset.get("id")
-        if asset_id is None:
-            raise RuntimeError(f"asset {asset.get('name')} has no id")
+        asset_id = numeric_asset_id(asset)
         code, output = self.gh([
             "api", "--method", "PATCH",
             f"repos/{self.repo_slug()}/releases/assets/{asset_id}",
