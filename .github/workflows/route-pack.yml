@@ -10,7 +10,7 @@ name: Route pack
 #
 # Run by hand, mode picks what happens:
 #   build      build every area, test, publish (what the weekly schedule does)
-#   test-only  reuse the packs of run_id (kept 3 days) and only rerun the reference
+#   test-only  reuse the packs of run_id (kept 7 days) and only rerun the reference
 #              routes, then publish: for changes to tests in areas.json, not packs
 #   promote    on main: copy the tested route-pack-beta packs to route-pack instead of
 #              building them again; refused unless the commit that built them is in main
@@ -31,6 +31,8 @@ on:
       - "tools/test_block_path.py"
       - "tools/rate_limit.py"
       - "tools/test_rate_limit.py"
+      - "tools/publish_release_assets.py"
+      - "tools/test_publish_release_assets.py"
       - ".github/workflows/route-pack.yml"
   schedule:
     - cron: "0 12 * * 6"
@@ -62,7 +64,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - name: Rate limit retry tests
-        run: python3 -m unittest tools/test_rate_limit.py
+        run: python3 -m unittest tools/test_rate_limit.py tools/test_publish_release_assets.py
       - id: ids
         env:
           EVENT: ${{ github.event_name }}
@@ -138,14 +140,14 @@ jobs:
         with:
           name: pack-${{ matrix.id }}
           path: packs/
-          retention-days: 3
+          retention-days: 7
 
   test-and-publish:
     needs: [areas, build]
     # Runs after a build, or on its own in test-only mode (build is then skipped)
     if: always() && (needs.build.result == 'success' || (inputs.mode == 'test-only' && needs.build.result == 'skipped'))
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v7
 
@@ -241,8 +243,12 @@ jobs:
           fi
           notes="NOAA ENC area route packs for the NOAA Route app, $version, $how. Not for navigation."
           gh release view $tag >/dev/null 2>&1 || gh release create $tag $flags --title "$title" --notes "$notes"
-          # One pack at a time, with a pause and a bounded retry on 403/429.
-          python3 tools/rate_limit.py upload "$tag" packs/*.bin packs/catalog.json
+          # One pack at a time, with a pause and retries. Packs first, then the
+          # catalog, so it never lists a pack that did not land.
+          python3 tools/publish_release_assets.py upload "$tag" packs/*.bin
+          python3 tools/publish_release_assets.py verify "$tag" packs/*.bin
+          python3 tools/publish_release_assets.py upload "$tag" packs/catalog.json
+          python3 tools/publish_release_assets.py verify-catalog "$tag" packs/catalog.json
           # Renamed rather than recreated like the app release: the app downloads packs from
           # here at any time, and a delete/create would leave a moment with no files
           gh release edit $tag --title "$title" --notes "$notes"
@@ -250,7 +256,7 @@ jobs:
   promote:
     if: inputs.mode == 'promote'
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v7
         with:
@@ -281,5 +287,8 @@ jobs:
           day="$(date -u +%Y-%m-%d)"
           title="Route packs build ${GITHUB_RUN_NUMBER} ($day)"
           notes="NOAA ENC area route packs for the NOAA Route app, build ${GITHUB_RUN_NUMBER}: promoted $(date -u '+%Y-%m-%d %H:%M UTC') from the tested beta ($beta_title, from $sha). Not for navigation."
-          python3 tools/rate_limit.py upload route-pack packs/*.bin packs/catalog.json
+          python3 tools/publish_release_assets.py upload route-pack packs/*.bin
+          python3 tools/publish_release_assets.py verify route-pack packs/*.bin
+          python3 tools/publish_release_assets.py upload route-pack packs/catalog.json
+          python3 tools/publish_release_assets.py verify-catalog route-pack packs/catalog.json
           gh release edit route-pack --title "$title" --notes "$notes"

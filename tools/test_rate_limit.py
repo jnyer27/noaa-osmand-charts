@@ -1,4 +1,6 @@
-"""Retries for the weekly publish jobs only fire on a rate limit.
+"""Retries for the weekly publish jobs fire on a rate limit, and with
+--transient also on HTTP 5xx. Safe uploads are tested in
+tools/test_publish_release_assets.py.
 
     python3 -m unittest tools/test_rate_limit.py
 """
@@ -38,6 +40,13 @@ class DetectTest(unittest.TestCase):
         self.assertFalse(rl.is_rate_limited("HTTP 403: Resource not accessible by integration"))
         # A checksum or blob URL can contain the digits 429.
         self.assertFalse(rl.is_rate_limited("sha256:a74ffa7953af16697cf166d881c681200c91b6f7b4295996"))
+        self.assertFalse(rl.is_rate_limited(
+            "HTTP 500 (https://api.github.com/repos/jnyer27/noaa-osmand-charts/releases/assets/822467582)"))
+
+    def test_http_500_is_transient_but_not_a_rate_limit(self):
+        err = "HTTP 500 (https://api.github.com/repos/jnyer27/noaa-osmand-charts/releases/assets/822467582)"
+        self.assertTrue(rl.is_transient(err))
+        self.assertFalse(rl.is_rate_limited(err))
 
     def test_retry_after_and_gh_try_again_hint(self):
         self.assertEqual(rl.retry_after_seconds("Retry-After: 30\n"), 30)
@@ -94,45 +103,30 @@ class RunTest(unittest.TestCase):
         self.assertEqual(len(calls), 3)
         self.assertEqual(waits, [60, 120])
 
-
-class UploadTest(unittest.TestCase):
-    def test_uploads_one_file_at_a_time_and_retries_only_the_limited_one(self):
+    def test_transient_flag_retries_http_500(self):
         calls = []
-        sleeps = []
+        waits = []
 
         def runner(argv):
             calls.append(argv)
-            if argv[-2].endswith("Ncds_30_seamarks_2.obf.zip") and calls.count(argv) == 1:
-                return 1, GITHUB_403
-            return 0, "uploaded"
+            if len(calls) == 1:
+                return 1, "HTTP 500 (https://api.github.com/repos/jnyer27/noaa-osmand-charts/releases/assets/1)"
+            return 0, "ok"
 
-        code = rl.upload_files(
-            "vector-maps",
-            ["maps/Ncds_30_depth.depth.obf", "osf/Ncds_30_seamarks_2.obf.zip", "maps/catalog.json"],
-            attempts=4, pause=2, base=60, cap=180, sleep=sleeps.append, runner=runner)
+        code = rl.run_retrying(["gh", "release", "create"], 3, 20, 120,
+                               sleep=waits.append, runner=runner, retry_if=rl.is_transient)
         self.assertEqual(code, 0)
-        uploaded = [c[4] for c in calls]
-        self.assertEqual(uploaded, [
-            "maps/Ncds_30_depth.depth.obf",
-            "osf/Ncds_30_seamarks_2.obf.zip",
-            "osf/Ncds_30_seamarks_2.obf.zip",
-            "maps/catalog.json",
-        ])
-        for call in calls:
-            self.assertEqual(call[:4], ["gh", "release", "upload", "vector-maps"])
-            self.assertEqual(call[-1], "--clobber")
-        # Pause between files, and 60s for the one rate limit. No pause before the first file.
-        self.assertEqual(sleeps, [2, 60, 2])
+        self.assertEqual(len(calls), 2)
+        self.assertEqual(waits, [20])
 
-    def test_stops_on_a_real_upload_error(self):
+    def test_without_transient_http_500_is_not_retried(self):
         calls = []
 
         def runner(argv):
             calls.append(argv)
-            return 1, "open packs/missing.bin: no such file"
+            return 1, "HTTP 500 Internal Server Error"
 
-        code = rl.upload_files("route-pack", ["packs/ncds_14.bin", "packs/catalog.json"],
-                               attempts=5, pause=2, base=60, cap=180, sleep=lambda s: None, runner=runner)
+        code = rl.run_retrying(["gradle", "test"], 4, 20, 120, sleep=lambda s: None, runner=runner)
         self.assertEqual(code, 1)
         self.assertEqual(len(calls), 1)
 

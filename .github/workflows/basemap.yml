@@ -19,6 +19,10 @@ on:
       - "tools/basemap_search.py"
       - "tools/basemap_places.py"
       - "tools/county_labels.py"
+      - "tools/rate_limit.py"
+      - "tools/test_rate_limit.py"
+      - "tools/publish_release_assets.py"
+      - "tools/test_publish_release_assets.py"
       - ".github/workflows/basemap.yml"
   schedule:
     - cron: "0 16 1 * *"
@@ -38,6 +42,8 @@ jobs:
       matrix: ${{ steps.plan.outputs.matrix }}
     steps:
       - uses: actions/checkout@v7
+      - name: Publish retry tests
+        run: python3 -m unittest tools/test_rate_limit.py tools/test_publish_release_assets.py
       - name: GDAL (build_route_pack imports it)
         run: |
           sudo apt-get update -qq
@@ -144,12 +150,14 @@ jobs:
           path: |
             out/Ncds_${{ matrix.ncds }}_basemap.pmtiles
             out/basemap-${{ matrix.ncds }}.json
-          retention-days: 3
+          # Two weeks: a failed monthly publish can be re-run after the old 3-day window.
+          retention-days: 14
 
   publish:
     needs: build
     if: always() && needs.build.result != 'cancelled'
     runs-on: ubuntu-24.04
+    timeout-minutes: 60
     concurrency:
       group: basemap-publish-${{ github.ref == 'refs/heads/main' && 'main' || 'beta' }}
       cancel-in-progress: false
@@ -166,21 +174,44 @@ jobs:
         run: |
           if [ "$GITHUB_REF" = refs/heads/main ]; then tag=vector-maps; else tag=vector-maps-beta; fi
           ls maps/*.pmtiles >/dev/null 2>&1 || { echo "No region built"; exit 1; }
-          # Files first, then the catalog, so it never lists a file not uploaded yet
-          gh release upload $tag maps/*.pmtiles --clobber
+          # Stage each file, check size and sha256, then swap. A failed replace keeps
+          # the previous file. Continue past one failure and retry those at the end.
+          set +e
+          python3 tools/publish_release_assets.py upload "$tag" maps/*.pmtiles
+          up=$?
+          set -e
           gh release download $tag -p catalog.json -O catalog.json --clobber
           python3 - <<'PY'
-          import glob, json
+          import glob, json, os, subprocess
+          tag = "vector-maps" if os.environ["GITHUB_REF"] == "refs/heads/main" else "vector-maps-beta"
+          assets = {a["name"]: a for a in json.loads(subprocess.check_output(
+              ["gh", "release", "view", tag, "--json", "assets"]))["assets"]}
           c = json.load(open("catalog.json"))
           regions = {r["ncds"]: r for r in c["regions"]}
+          skipped = []
           for f in sorted(glob.glob("maps/basemap-*.json")):
               e = json.load(open(f))
+              b = e["basemap"]
+              a = assets.get(b["file"])
+              digest = ((a or {}).get("digest") or "").replace("sha256:", "")
+              if a is None or a["size"] != b["size"] or (digest and digest != b["sha256"]):
+                  skipped.append(e["ncds"])
+                  print(f"Region {e['ncds']}: {b['file']} is not on the release with this size/sha256; catalog left unchanged")
+                  continue
               r = regions.get(e["ncds"])
               if r is None:
                   print(f"Region {e['ncds']} is not in the catalog yet; its base map is not listed")
                   continue
-              r["basemap"] = e["basemap"]
-              print(f"Region {e['ncds']}: {e['basemap']['size'] / 1e6:.1f} MB")
+              r["basemap"] = b
+              print(f"Region {e['ncds']}: {b['size'] / 1e6:.1f} MB")
           json.dump(c, open("catalog.json", "w"), indent=1)
+          if skipped:
+              open("skipped.txt", "w").write(" ".join(skipped))
           PY
-          gh release upload $tag catalog.json --clobber
+          python3 tools/publish_release_assets.py upload "$tag" catalog.json
+          python3 tools/publish_release_assets.py verify-catalog "$tag" catalog.json
+          if [ -f skipped.txt ]; then
+            echo "Catalog not updated for: $(cat skipped.txt)"
+            exit 1
+          fi
+          exit $up

@@ -4,6 +4,11 @@ Changes to NOAA Route (the app and its route packs), newest first. App versions 
 
 NOAA Route is a planning aid, not a certified navigation system. Check every leg against a current chart.
 
+## Unreleased: release publishing
+
+Build:
+- Release uploads retry HTTP 5xx, 429 and network errors, replace a file without deleting it first, and check catalog.json against the release afterwards. Base map build artifacts are kept 14 days so a failed monthly publish can be re-run.
+
 ## Unreleased: park, island and landmark labels
 
 View map:
