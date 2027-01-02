@@ -1,0 +1,35 @@
+name: Release catalog check
+
+# Fails when vector-maps or route-pack catalog.json names a file that is missing
+# from the release, or whose size or sha256 does not match. A failed publish
+# (base map run 53205999523, 2027-01-01) left catalog entries pointing at files
+# GitHub had already deleted. Scheduled so a silent mismatch still shows up.
+on:
+  schedule:
+    - cron: "0 8 * * *"
+  workflow_dispatch:
+  push:
+    paths:
+      - "tools/publish_release_assets.py"
+      - "tools/test_publish_release_assets.py"
+      - ".github/workflows/release-check.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - name: Publish tests
+        run: python3 -m unittest tools/test_rate_limit.py tools/test_publish_release_assets.py
+      - name: Catalog matches the releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download vector-maps -p catalog.json -O vector-catalog.json --clobber
+          gh release download route-pack -p catalog.json -O pack-catalog.json --clobber
+          python3 tools/publish_release_assets.py verify-catalog vector-maps vector-catalog.json
+          python3 tools/publish_release_assets.py verify-catalog route-pack pack-catalog.json

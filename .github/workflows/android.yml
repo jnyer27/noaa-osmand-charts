@@ -4,6 +4,7 @@ on:
   push:
     paths:
       - "android/**"
+      - "tools/rate_limit.py"
       - ".github/workflows/android.yml"
   workflow_dispatch:
 
@@ -108,7 +109,8 @@ jobs:
           version="0.1.${GITHUB_RUN_NUMBER}"
           change="$(git log -1 --format=%s)"
           gh release delete app --yes --cleanup-tag 2>/dev/null || true
-          gh release create app noaa-route.apk --target "$GITHUB_SHA" --latest \
+          python3 tools/rate_limit.py run --transient -- \
+            gh release create app noaa-route.apk --target "$GITHUB_SHA" --latest \
             --title "NOAA Route $version ($(date -u +%Y-%m-%d))" \
             --notes "Version $version, built $(date -u '+%Y-%m-%d %H:%M UTC') from ${GITHUB_SHA::7}: $change
 
@@ -125,7 +127,8 @@ jobs:
           version="0.1.${GITHUB_RUN_NUMBER}"
           change="$(git log -1 --format=%s)"
           gh release delete cli --yes --cleanup-tag 2>/dev/null || true
-          gh release create cli noaa-route.zip --target "$GITHUB_SHA" --latest=false \
+          python3 tools/rate_limit.py run --transient -- \
+            gh release create cli noaa-route.zip --target "$GITHUB_SHA" --latest=false \
             --title "noaa-route command line $version ($(date -u +%Y-%m-%d))" \
             --notes "Version $version, built $(date -u '+%Y-%m-%d %H:%M UTC') from ${GITHUB_SHA::7}: $change
 

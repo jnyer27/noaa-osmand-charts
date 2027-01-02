@@ -28,6 +28,10 @@ on:
       - "tools/build_enc_tiles.py"
       - "tools/obf_compare.py"
       - "tools/osm_to_obf.sh"
+      - "tools/rate_limit.py"
+      - "tools/test_rate_limit.py"
+      - "tools/publish_release_assets.py"
+      - "tools/test_publish_release_assets.py"
       - ".github/workflows/vector-maps.yml"
   schedule:
     - cron: "0 15 * * 6"
@@ -52,7 +56,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - name: Rate limit retry tests
-        run: python3 -m unittest tools/test_rate_limit.py
+        run: python3 -m unittest tools/test_rate_limit.py tools/test_publish_release_assets.py
       - id: plan
         env:
           EVENT: ${{ github.event_name }}
@@ -235,14 +239,14 @@ jobs:
             out/compare.md
             out/catalog-*.json
             out/*.mbtiles
-          retention-days: 3
+          retention-days: 7
 
   publish:
     needs: [plan, build]
     # Publishes the regions that built, even when others failed
     if: always() && needs.plan.outputs.publish == 'true' && needs.build.result != 'cancelled'
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v7
 
@@ -307,11 +311,79 @@ jobs:
           # maps, then in-app tiles, then the OsmAnd item list and plugin, then the catalog,
           # so neither lists files not uploaded yet. One file at a time: uploading every
           # region in one burst hit GitHub's secondary rate limit (run 47574990144,
-          # Ncds_30_seamarks_2.obf.zip).
-          python3 tools/rate_limit.py upload "$tag" "${files[@]}" osf/*.obf.zip
-          if [ ${#tiles[@]} -gt 0 ]; then python3 tools/rate_limit.py upload "$tag" "${tiles[@]}"; fi
-          python3 tools/rate_limit.py upload "$tag" osf/osmand-items.json osf/noaa-charts.osf
-          python3 tools/rate_limit.py upload "$tag" maps/catalog.json
+          # Ncds_30_seamarks_2.obf.zip). A replace stages under a temporary name so a
+          # failed upload does not delete the file already on the release.
+          set +e
+          python3 tools/publish_release_assets.py upload "$tag" "${files[@]}" osf/*.obf.zip
+          up=$?
+          if [ ${#tiles[@]} -gt 0 ]; then
+            python3 tools/publish_release_assets.py upload "$tag" "${tiles[@]}"
+            [ $? -eq 0 ] || up=1
+          fi
+          python3 tools/publish_release_assets.py upload "$tag" osf/osmand-items.json osf/noaa-charts.osf
+          [ $? -eq 0 ] || up=1
+          set -e
+          # Drop a rebuilt region from the new catalog when its files did not land,
+          # and keep the previous catalog entry if those older files are still there.
+          python3 - <<PY
+          import json, os, subprocess
+          tag = "$tag"
+          assets = {a["name"]: a for a in json.loads(subprocess.check_output(
+              ["gh", "release", "view", tag, "--json", "assets"]))["assets"]}
+
+          def ok(item, size_key="size"):
+              if not item:
+                  return True
+              a = assets.get(item["file"])
+              if a is None:
+                  return False
+              size = item.get(size_key)
+              if size is not None and a["size"] != size:
+                  return False
+              digest = (a.get("digest") or "").replace("sha256:", "")
+              sha = item.get("sha256")
+              return not sha or not digest or digest == sha
+
+          old = {}
+          if os.path.exists("old-catalog.json"):
+              for e in json.load(open("old-catalog.json")).get("regions", []):
+                  old[e["ncds"]] = e
+          cat = json.load(open("maps/catalog.json"))
+          built = set(open("built.txt").read().split())
+          kept = []
+          failed = []
+          for r in cat["regions"]:
+              if r["ncds"] not in built:
+                  kept.append(r)
+                  continue
+              files_ok = all(ok(f) and (not f.get("osmand_zip") or ok(
+                  {"file": f["osmand_zip"], "size": f.get("osmand_zip_size")})) for f in r["files"])
+              tiles_ok = ok(r.get("tiles"))
+              if files_ok and tiles_ok:
+                  kept.append(r)
+                  continue
+              failed.append(r["ncds"])
+              prev = old.get(r["ncds"])
+              if prev and all(ok(f) for f in prev.get("files") or []):
+                  if prev.get("basemap") and r.get("basemap"):
+                      prev = dict(prev)
+                      prev["basemap"] = r["basemap"]
+                  kept.append(prev)
+                  print(f"Region {r['ncds']}: new files missing on the release; kept the previous catalog entry")
+              else:
+                  print(f"Region {r['ncds']}: new files missing on the release; left out of the catalog")
+          cat["regions"] = kept
+          json.dump(cat, open("maps/catalog.json", "w"), indent=1)
+          if failed:
+              open("publish-failed.txt", "w").write(" ".join(failed))
+          PY
+          python3 tools/publish_release_assets.py upload "$tag" maps/catalog.json
+          python3 tools/publish_release_assets.py verify-catalog "$tag" maps/catalog.json
+          if [ -f publish-failed.txt ]; then
+            echo "Publish failed for regions: $(cat publish-failed.txt)"
+            exit 1
+          fi
+          [ "$up" -eq 0 ] || exit $up
           day="$(date -u +%Y-%m-%d)"
           failed="${{ needs.build.result == 'success' && 'none' || 'some regions, see the run' }}"
           if [ ${#tiles[@]} -gt 0 ]; then
